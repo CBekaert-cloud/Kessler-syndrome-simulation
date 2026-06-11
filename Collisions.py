@@ -1,3 +1,4 @@
+#import libraries
 import matplotlib.pyplot as plt
 import numpy as np
 import Plotter
@@ -7,6 +8,7 @@ def retrieve_posvel(filename):
     data = open(f"info_files\satellite_info_{filename}.txt", 'r')
 
     time = []
+    area = 0
     pos = [0.0, 0.0, 0.0]
     vel = [0.0, 0.0, 0.0]
     count = 0
@@ -19,10 +21,14 @@ def retrieve_posvel(filename):
     time_temp = ''
     time_num = ''
 
+    area_temp = ''
+    area_num = ''
+
     pos_total = []
     vel_total = []
 
     pos_vel = []
+    rec_area = True
 
     
     for line in data:
@@ -33,10 +39,16 @@ def retrieve_posvel(filename):
             
             #record the time
             time_temp += line[index]
+            
 
-            if ('Time: ' in time_temp) and ('h' not in time_temp) and (record == False):
+            if ('T: ' in time_temp) and ('h' not in time_temp):
                 time_num += line[index]
                 
+            if rec_area == True:
+                area_temp += line[index]
+
+                if ('A: ' in area_temp) and ('P' not in area_temp):
+                    area_num += line[index]
 
 
             char = line[index]
@@ -79,6 +91,8 @@ def retrieve_posvel(filename):
 
                         pos = [0.0, 0.0, 0.0]
                         time_num = ''
+
+
                     temp = ''
 
                     count += 1
@@ -88,36 +102,109 @@ def retrieve_posvel(filename):
 
 
             index += 1
-        
+        rec_area = False
+
+    area = float(area_num)
     pos_vel = np.array(pos_vel)
-    return pos_vel, time
+    return pos_vel, time, area
+
+
+
 
 #now need to check for collisions
-#start out by obtaining positions and velocities
-pos_vel_0, time_0 = retrieve_posvel(0)
-pos_vel_1, time_1 = retrieve_posvel(1)
+def check_collision(pos_vel_0, time_0, area_0, pos_vel_1, time_1, area_1):
+    distance = 0
+    prev_distance = 0
+    next_distance = 0
 
-distance = 0
-min_distance = 1000000
+    min_distance = 100000000
+
+    radius_0 = np.sqrt(area_0/np.pi)
+    radius_1 = np.sqrt(area_1/np.pi)
 
 
-#initialise variables which check if within a certain distance
-col_index = []
+
+    #initialise variables checking collision
+    col_pos_0 = np.zeros(3)
+    col_vel_0 = np.zeros(3)
+
+    col_pos_1 = np.zeros(3)
+    col_vel_1 = np.zeros(3)
+
+    t = 1
+    collide = False
 
 
-#now look at the difference between for all times:
-for index in range(0, len(pos_vel_0)):
-    r_0 = pos_vel_0[index][:3]
-    r_1 = pos_vel_1[index][:3]
+    #now look at the difference between for all times:
+    for index in range(0, len(pos_vel_0)-1):
+        
+        r_0 = pos_vel_0[index][:3]
+        r_1 = pos_vel_1[index][:3]
 
-    distance = np.linalg.norm(r_0-r_1)
-    print(distance)
+        t = 1
 
-    if distance < 1000:
-        col_index.append(index)
+        distance = np.linalg.norm(r_0-r_1)
 
-print(min_distance)
+        if distance < min_distance:
+            min_distance = distance
+        if distance < 10000:
+            
+            
+            prev_distance = np.linalg.norm(pos_vel_0[index-1][:3]-pos_vel_1[index-1][:3])
+            next_distance = np.linalg.norm(pos_vel_0[index+1][:3]-pos_vel_1[index-1][:3])
 
+            if (prev_distance - distance) > 0 and (next_distance - distance) > 0:
+                col_pos_0 = pos_vel_0[index-1][:3]
+                col_vel_0 = pos_vel_0[index-1][3:6]
+
+                col_pos_1 = pos_vel_1[index-1][:3]
+                col_vel_1 = pos_vel_1[index-1][3:6]
+
+
+                while collide == False and t <= 361:
+                    
+                    col_pos_0 += col_vel_0*0.1
+                    col_pos_1 += col_vel_1*0.1
+
+                    distance = np.linalg.norm(col_pos_0 - col_pos_1)
+
+                    if distance < min_distance:
+                        min_distance = distance
+
+                    if distance < (radius_0 + radius_1):
+                        collide = True
+
+                    t += 1
+
+    return collide, min_distance
+
+pos_vel_0, time_0, area_0 = retrieve_posvel(0)
+pos_vel_1, time_1, area_1 = retrieve_posvel(1)
+
+collide = False
+min_distance = 0
+
+#need to check between every object, so
+for x in range(0,30):
+    for y in range(0,30):
+        if x != y:
+            pos_vel_0, time_0, area_0 = retrieve_posvel(x)
+            pos_vel_1, time_1, area_1 = retrieve_posvel(y)
+
+            collide, min_distance = check_collision(pos_vel_0, time_0, area_0, pos_vel_1, time_1, area_1)
+            print(f"Collision: {collide}, minimum distance: {min_distance}, between objects ({x} and {y}) with areas: {area_0}, {area_1}")
+
+print("done")
+
+
+        
+
+
+
+
+
+
+#now check for collisions
 
 
 

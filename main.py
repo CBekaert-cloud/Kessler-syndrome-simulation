@@ -27,15 +27,15 @@ def gen_satellite(num_satellites):
     objects = np.array([ISS])  # Initialize the list of objects with ISS and Hubble
     
  
-    for i in range(1,num_satellites):
+    for i in range(0,num_satellites):
         satellite_info = open(f"info_files\satellite_info_{i}.txt", "w")  # Open a text file to write satellite information
         # Generate random initial position and velocity for the new satellite
-        altitude = random.uniform(200000, 2000000)  # Random altitude between 200 km and 2000 km
+        altitude = random.uniform(200000, 200005)  # Random altitude between 200 km and 2000 km
         velocity = np.sqrt(Satellite.mu/(Satellite.Earth_radius + altitude))  # Calculate velocity for a circular orbit at the given altitude
         
-        x = random.uniform(Satellite.Earth_radius + altitude - 100000, Satellite.Earth_radius + altitude + 100000)  # Random x position offset
+        x = random.uniform(Satellite.Earth_radius + altitude - 5, Satellite.Earth_radius + altitude + 5)  # Random x position offset
 
-        if random.uniform(0, 1) < 0.5:
+        if random.uniform(0, 1) <= 1:
             z = np.sqrt(abs((Satellite.Earth_radius + altitude)**2 - x**2))
 
         else:
@@ -45,13 +45,12 @@ def gen_satellite(num_satellites):
         pos0 = np.array([x, 0.0, z])  # Initial position
         vel0 = np.array([0.0, velocity, 0.0])  # Initial velocity for a circular orbit
 
-        new_satellite = Satellite.Satellite(init_position=pos0, init_velocity=vel0, dt=360, tspan=87600, mass = random.uniform(100, 10000), cross_sectional_area = random.uniform(1, 100))  # Create a new satellite with random parameters
+        new_satellite = Satellite.Satellite(init_position=pos0, init_velocity=vel0, dt=36, tspan=8760, mass = random.uniform(100, 10000), cross_sectional_area = random.uniform(100, 1000))  # Create a new satellite with random parameters
         objects = np.append(objects, new_satellite)  # Add the new satellite to the list of objects
 
         ys_1 = new_satellite.update_position(satellite_info)  # Update position for the new satellite
 
-            
-        Plotter.plot(ys_1)
+        
 
     print(f"Generated {num_satellites} random satellites.")
 
@@ -62,7 +61,7 @@ def gen_satellite(num_satellites):
 
 
 # Create a loop making many satellites which will be randomly generated with different initial positions and velocities, and check if they collide with the ISS or Hubble
-num_satellites = 2
+num_satellites = 30
 
 objects = np.array([ISS])  # Initialize the list of objects with ISS and Hubble
 

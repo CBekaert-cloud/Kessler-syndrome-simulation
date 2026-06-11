@@ -7,7 +7,7 @@ from scipy.integrate import ode
 Earth_radius = 6371000 # in meters
 Earth_mass = 5.972 * (10**24) # in kilograms
 
-drag_coeff = 2.2 # Drag coefficient for a typical satellite (dimensionless), this is an average
+drag_coeff = 1.5 # Drag coefficient for a typical satellite (dimensionless), this is an average
 
 mu = Earth_mass * 6.67430e-11 # standard gravitational parameter for Earth
 
@@ -36,6 +36,8 @@ class Satellite:
         self.solver.set_initial_value(self.ys[0], 0)
         self.step = 1
 
+        filename.write(f"T: {self.ts[0]/3600:.2f}h, A: {self.cross_sectional_area} P: {self.ys[0]}\n")
+
         while self.solver.successful() and self.step < self.tspan and self.altitude > 0:
             self.ts[self.step] = self.ts[self.step-1] + self.dt
             self.solver.integrate(self.ts[self.step])
@@ -43,7 +45,8 @@ class Satellite:
             self.step += 1
             self.altitude = (np.linalg.norm(self.position) - Earth_radius)/1000 # in kilometers
 
-            filename.write(f"Time: {self.ts[self.step-1]/3600:.2f} hours, Position: {self.solver.y}\n")
+        
+            filename.write(f"T: {self.ts[self.step-1]/3600:.2f}h, P: {self.solver.y}\n")
 
         return self.ys
 
