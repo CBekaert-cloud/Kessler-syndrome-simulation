@@ -1,74 +1,234 @@
-import Satellite
-import Plotter
-import numpy as np
-import matplotlib.pyplot as plt
 import random
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+import numpy as np
+
+import Satellite
 
 
+NUM_SATELLITES = 30
+INFO_DIR = Path("info_files")
+BATCH_DIR = INFO_DIR / "batches"
+BATCH_SIZE = 500
+ALTITUDE_MIN = 200000.0
+ALTITUDE_MAX = 200005.0
+RANDOMIZE_ORBIT_PHASE = True
 
-# ISS parmeters
-ISS_pos0 = np.array([Satellite.Earth_radius + 422000.0, 0.0, 0.0])  # Initial position (1,000 km above Earth's surface)
-ISS_vel0 = np.array([0.0, 7653.0, 0.0])  # Initial velocity (7.653 km/s tangential to Earth)
-
-ISS = Satellite.Satellite(init_position=ISS_pos0, init_velocity=ISS_vel0, dt=500, tspan=100, mass = 450000, cross_sectional_area = 2200)  # Time step of 60 seconds for 52560 steps (1 year)
-
-
-ISS_info = open("ISS_info.txt", 'w')
-
-ys_1 = ISS.update_position(ISS_info)  # Update position with a time step of 10 seconds for 5000 steps
-rs_1 = ys_1[:, :3]  # Extract positions for plotting
-
-print("finished calculating positions")
+# Keep these on for the current small/debug workflow. For very large runs, set
+# WRITE_TEXT_OUTPUT and WRITE_INDIVIDUAL_CACHE to False and use the batch files.
+WRITE_TEXT_OUTPUT = True
+WRITE_INDIVIDUAL_CACHE = True
+WRITE_BATCH_CACHE = True
 
 
+class ProgressBar:
+    def __init__(self, total, label, width=32, min_interval=0.5):
+        self.display_total = int(total)
+        self.total = max(self.display_total, 1)
+        self.label = label
+        self.width = width
+        self.min_interval = min_interval
+        self.start = time.perf_counter()
+        self.last_render = self.start
+        self.current = 0
+
+    def update(self, current):
+        if self.display_total == 0:
+            return
+        self.current = min(int(current), self.total)
+        now = time.perf_counter()
+        if now - self.last_render >= self.min_interval:
+            self._render(now)
+
+    def _render(self, now):
+        fraction = self.current / self.total
+        filled = int(self.width * fraction)
+        bar = "#" * filled + "-" * (self.width - filled)
+        elapsed = now - self.start
+        rate = self.current / elapsed if elapsed > 0 else 0.0
+        remaining = (self.total - self.current) / rate if rate > 0 else 0.0
+        sys.stdout.write(
+            f"\r{self.label}: [{bar}] {self.current}/{self.total} "
+            f"({fraction:6.2%}) elapsed {format_seconds(elapsed)} "
+            f"eta {format_seconds(remaining)}"
+        )
+        sys.stdout.flush()
+        self.last_render = now
+
+    def finish(self):
+        if self.display_total == 0:
+            sys.stdout.write(f"{self.label}: 0/0 elapsed 0s\n")
+            sys.stdout.flush()
+            return
+        self.current = self.total
+        self._render(time.perf_counter())
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+
+def format_seconds(seconds):
+    seconds = int(max(seconds, 0))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h{minutes:02d}m{seconds:02d}s"
+    if minutes:
+        return f"{minutes}m{seconds:02d}s"
+    return f"{seconds}s"
+
+
+def write_iss():
+    iss_position = np.array([Satellite.Earth_radius + 422000.0, 0.0, 0.0])
+    iss_velocity = np.array([0.0, 7653.0, 0.0])
+    iss = Satellite.Satellite(
+        init_position=iss_position,
+        init_velocity=iss_velocity,
+        dt=500,
+        tspan=100,
+        mass=450000,
+        cross_sectional_area=2200,
+    )
+
+    with open("ISS_info.txt", "w", encoding="utf-8") as iss_info:
+        iss.update_position(iss_info)
+    save_trajectory_cache(Path("ISS_info.npz"), iss)
+
+
+def save_trajectory_cache(path, satellite):
+    positions = satellite.ys[:, :3]
+    radii = np.linalg.norm(positions, axis=1)
+    np.savez_compressed(
+        path,
+        pos_vel=satellite.ys,
+        time_hours=satellite.ts / 3600,
+        area=satellite.cross_sectional_area,
+        min_radius=np.min(radii),
+        max_radius=np.max(radii),
+        min_bounds=np.min(positions, axis=0),
+        max_bounds=np.max(positions, axis=0),
+    )
+
+
+def save_batch_cache(path, results):
+    if not results:
+        return
+
+    results = sorted(results, key=lambda item: item["index"])
+    lengths = np.array([len(item["pos_vel"]) for item in results], dtype=np.int64)
+    offsets = np.concatenate(([0], np.cumsum(lengths)[:-1]))
+    trajectories = np.concatenate([item["pos_vel"] for item in results])
+    times = np.concatenate([item["time_hours"] for item in results])
+
+    np.savez_compressed(
+        path,
+        indices=np.array([item["index"] for item in results], dtype=np.int64),
+        offsets=offsets,
+        lengths=lengths,
+        pos_vel=trajectories,
+        time_hours=times,
+        areas=np.array([item["area"] for item in results], dtype=float),
+        min_radius=np.array([item["min_radius"] for item in results], dtype=float),
+        max_radius=np.array([item["max_radius"] for item in results], dtype=float),
+        min_bounds=np.vstack([item["min_bounds"] for item in results]),
+        max_bounds=np.vstack([item["max_bounds"] for item in results]),
+    )
+
+
+def create_random_satellite_params():
+    altitude = random.uniform(ALTITUDE_MIN, ALTITUDE_MAX)
+    orbital_radius = Satellite.Earth_radius + altitude
+    velocity = np.sqrt(Satellite.mu / orbital_radius)
+
+    if RANDOMIZE_ORBIT_PHASE:
+        phase = random.uniform(0.0, 2.0 * np.pi)
+        x = orbital_radius * np.cos(phase)
+        z = orbital_radius * np.sin(phase)
+    else:
+        x = random.uniform(orbital_radius - 5, orbital_radius + 5)
+        z = np.sqrt(abs(orbital_radius**2 - x**2))
+
+    return {
+        "init_position": [x, 0.0, z],
+        "init_velocity": [0.0, velocity, 0.0],
+        "dt": 36,
+        "tspan": 8760,
+        "mass": random.uniform(100, 10000),
+        "cross_sectional_area": random.uniform(100, 1000),
+    }
+
+
+def write_satellite(args):
+    index, params = args
+    satellite = Satellite.Satellite(**params)
+    text_path = INFO_DIR / f"satellite_info_{index}.txt"
+    cache_path = INFO_DIR / f"satellite_info_{index}.npz"
+
+    if WRITE_TEXT_OUTPUT:
+        with text_path.open("w", encoding="utf-8") as satellite_info:
+            satellite.update_position(satellite_info)
+    else:
+        satellite.update_position(NullWriter())
+
+    if WRITE_INDIVIDUAL_CACHE:
+        save_trajectory_cache(cache_path, satellite)
+
+    positions = satellite.ys[:, :3]
+    radii = np.linalg.norm(positions, axis=1)
+    return {
+        "index": index,
+        "pos_vel": satellite.ys,
+        "time_hours": satellite.ts / 3600,
+        "area": satellite.cross_sectional_area,
+        "min_radius": float(np.min(radii)),
+        "max_radius": float(np.max(radii)),
+        "min_bounds": np.min(positions, axis=0),
+        "max_bounds": np.max(positions, axis=0),
+    }
+
+
+class NullWriter:
+    def writelines(self, lines):
+        pass
 
 
 def gen_satellite(num_satellites):
-    objects = np.array([ISS])  # Initialize the list of objects with ISS and Hubble
-    
- 
-    for i in range(0,num_satellites):
-        satellite_info = open(f"info_files\satellite_info_{i}.txt", "w")  # Open a text file to write satellite information
-        # Generate random initial position and velocity for the new satellite
-        altitude = random.uniform(200000, 200005)  # Random altitude between 200 km and 2000 km
-        velocity = np.sqrt(Satellite.mu/(Satellite.Earth_radius + altitude))  # Calculate velocity for a circular orbit at the given altitude
-        
-        x = random.uniform(Satellite.Earth_radius + altitude - 5, Satellite.Earth_radius + altitude + 5)  # Random x position offset
+    INFO_DIR.mkdir(exist_ok=True)
+    if WRITE_BATCH_CACHE:
+        BATCH_DIR.mkdir(exist_ok=True)
 
-        if random.uniform(0, 1) <= 1:
-            z = np.sqrt(abs((Satellite.Earth_radius + altitude)**2 - x**2))
+    satellites = [(index, create_random_satellite_params()) for index in range(num_satellites)]
+    with ProcessPoolExecutor() as executor:
+        for batch_start in range(0, num_satellites, BATCH_SIZE):
+            batch = satellites[batch_start:batch_start + BATCH_SIZE]
+            progress = ProgressBar(
+                total=len(batch),
+                label=f"Generating batch {batch_start // BATCH_SIZE + 1}",
+            )
+            futures = [executor.submit(write_satellite, item) for item in batch]
+            results = []
+            for completed, future in enumerate(as_completed(futures), start=1):
+                results.append(future.result())
+                progress.update(completed)
+            progress.finish()
 
-        else:
-            z = -np.sqrt(abs((Satellite.Earth_radius + altitude)**2 - x**2))
-
-
-        pos0 = np.array([x, 0.0, z])  # Initial position
-        vel0 = np.array([0.0, velocity, 0.0])  # Initial velocity for a circular orbit
-
-        new_satellite = Satellite.Satellite(init_position=pos0, init_velocity=vel0, dt=36, tspan=8760, mass = random.uniform(100, 10000), cross_sectional_area = random.uniform(100, 1000))  # Create a new satellite with random parameters
-        objects = np.append(objects, new_satellite)  # Add the new satellite to the list of objects
-
-        ys_1 = new_satellite.update_position(satellite_info)  # Update position for the new satellite
-
-        
+            if WRITE_BATCH_CACHE:
+                batch_id = batch_start // BATCH_SIZE
+                save_batch_cache(BATCH_DIR / f"trajectory_batch_{batch_id:04d}.npz", results)
+            print(f"Generated {min(batch_start + BATCH_SIZE, num_satellites)}/{num_satellites} satellites.")
 
     print(f"Generated {num_satellites} random satellites.")
 
-    
+
+def main():
+    write_iss()
+    print("finished calculating positions")
+
+    gen_satellite(NUM_SATELLITES)
+    print(f"Generated {NUM_SATELLITES} random satellites.")
 
 
-
-
-
-# Create a loop making many satellites which will be randomly generated with different initial positions and velocities, and check if they collide with the ISS or Hubble
-num_satellites = 30
-
-objects = np.array([ISS])  # Initialize the list of objects with ISS and Hubble
-
-
-gen_satellite(num_satellites)
-
-
-
-print(f"Generated {num_satellites} random satellites.")
-
+if __name__ == "__main__":
+    main()
