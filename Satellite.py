@@ -94,7 +94,7 @@ class Satellite:
         self.ts[0] = 0.0
         self.altitude = (np.linalg.norm(self.position) - Earth_radius) / 1000
 
-        solver = ode(self.two_body_equations).set_integrator("dopri5")
+        solver = ode(self.two_body_equations).set_integrator("vode", method = 'adams')
         solver.set_initial_value(self.ys[0], 0)
 
         lines = [f"T: {self.ts[0] / 3600:.2f}h, A: {self.cross_sectional_area} P: {self.ys[0]}\n"]
@@ -185,6 +185,7 @@ class Satellite:
         P = (I*self.dt*np.exp(-I*self.dt))
         
         if random.random() < P:
+            print(f"SL Collision detected with large object at altitude {count*250000 + 250000}m")
 
             timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             message = (

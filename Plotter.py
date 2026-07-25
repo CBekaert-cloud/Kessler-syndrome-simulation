@@ -36,3 +36,7 @@ def plot(rs):
     plt.legend()
 
 
+with np.load("info_files/satellite_info_2.npz") as data:
+    pos_vel = data['pos_vel']
+    plot(pos_vel[:, :3])
+    plt.show()

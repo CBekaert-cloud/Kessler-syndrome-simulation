@@ -8,12 +8,12 @@ import numpy as np
 import Satellite
 
 
-NUM_SATELLITES = 100
+NUM_SATELLITES = 1000
 INFO_DIR = Path("info_files")
 BATCH_DIR = INFO_DIR / "batches"
 BATCH_SIZE = 500
 ALTITUDE_MIN = 200000.0
-ALTITUDE_MAX = 200005.0
+ALTITUDE_MAX = 1000000.0
 RANDOMIZE_ORBIT_PHASE = True
 
 # Keep these on for the current small/debug workflow. For very large runs, set
@@ -241,7 +241,7 @@ def simulate():
         return
     
     satellite_files = sorted(INFO_DIR.glob("satellite_info_*.npz"))
-    satellites = np.array(len(satellite_files))
+    satellites = np.array(len(satellite_files) * [None])
     for satellite_file in satellite_files:
         with np.load(satellite_file, allow_pickle=True) as satellite_data:
             pos_vel = satellite_data["pos_vel"]
@@ -251,7 +251,7 @@ def simulate():
             max_radius = float(satellite_data["max_radius"])
             min_bounds = satellite_data["min_bounds"]
             max_bounds = satellite_data["max_bounds"]
-            sat_id = int(satellite_data["sat_id"])
+            sat_id = int(satellite_data["id"])
 
         satellites[index] = [pos_vel, time_hours, area, min_radius, max_radius, min_bounds, max_bounds, sat_id]
         index += 1
@@ -281,7 +281,7 @@ def simulate():
 
 
 
-
-while True:
+if __name__ == "__main__":
+    
     gen_satellite(NUM_SATELLITES)
     print("Satellite generation complete. Starting simulation...")
