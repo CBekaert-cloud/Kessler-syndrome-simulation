@@ -1,0 +1,3 @@
+[2026-07-24 13:04:18] Collision detected between large objects 235 and 355: minimum distance=7.633008, areas=227.863276, 183.683506
+[2026-07-24 13:04:20] Collision detected between large objects 268 and 883: minimum distance=5.417591, areas=656.239823, 725.304753
+[2026-07-24 13:04:36] Collision detected between large objects 573 and 909: minimum distance=13.711329, areas=295.201311, 917.345250

@@ -2,6 +2,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import combinations, product
 from pathlib import Path
 
@@ -16,6 +17,8 @@ CLOSE_APPROACH_DISTANCE = 10000.0
 SPATIAL_CELL_SIZE = 10000.0
 USE_SPATIAL_HASH = True
 MAX_PRINTED_RESULTS = 100
+COLLISION_LOG_FILE = Path(__file__).with_name("collision_log.txt")
+LARGE_OBJECT_AREA_THRESHOLD = 0.0
 
 _TIME_PATTERN = re.compile(r"T:\s*([0-9.+-eE]+)h")
 _AREA_PATTERN = re.compile(r"A:\s*([0-9.+-eE]+)")
@@ -396,6 +399,20 @@ def check_track_collision(track_0, track_1):
     )
 
 
+def append_collision_message(index_0, index_1, min_distance, area_0, area_1):
+    if area_0 <= LARGE_OBJECT_AREA_THRESHOLD or area_1 <= LARGE_OBJECT_AREA_THRESHOLD:
+        return False
+
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    message = (
+        f"[{timestamp}] Collision detected between large objects {index_0} and {index_1}: "
+        f"minimum distance={min_distance:.6f}, areas={area_0:.6f}, {area_1:.6f}"
+    )
+    with COLLISION_LOG_FILE.open("a", encoding="utf-8") as handle:
+        handle.write(message + "\n")
+    return True
+
+
 def main():
     satellites = load_satellites()
     track_by_index = {track.index: track for track in satellites}
@@ -424,6 +441,7 @@ def main():
 
         if collide:
             collisions.append(result)
+            append_collision_message(index_0, index_1, min_distance, track_0.area, track_1.area)
         closest.append(result)
 
         if len(printed_results) < MAX_PRINTED_RESULTS:
@@ -458,6 +476,9 @@ def main():
             print(f"  {index_0}-{index_1}: collision={collide}, min_distance={min_distance}")
 
     print("done")
+
+
+
 
 
 if __name__ == "__main__":

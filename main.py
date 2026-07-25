@@ -5,11 +5,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
-
 import Satellite
 
 
-NUM_SATELLITES = 30
+NUM_SATELLITES = 100
 INFO_DIR = Path("info_files")
 BATCH_DIR = INFO_DIR / "batches"
 BATCH_SIZE = 500
@@ -22,6 +21,8 @@ RANDOMIZE_ORBIT_PHASE = True
 WRITE_TEXT_OUTPUT = True
 WRITE_INDIVIDUAL_CACHE = True
 WRITE_BATCH_CACHE = True
+
+
 
 
 class ProgressBar:
@@ -80,6 +81,8 @@ def format_seconds(seconds):
     return f"{seconds}s"
 
 
+
+
 def write_iss():
     iss_position = np.array([Satellite.Earth_radius + 422000.0, 0.0, 0.0])
     iss_velocity = np.array([0.0, 7653.0, 0.0])
@@ -90,6 +93,7 @@ def write_iss():
         tspan=100,
         mass=450000,
         cross_sectional_area=2200,
+        sat_id = -1
     )
 
     with open("ISS_info.txt", "w", encoding="utf-8") as iss_info:
@@ -109,7 +113,8 @@ def save_trajectory_cache(path, satellite):
         max_radius=np.max(radii),
         min_bounds=np.min(positions, axis=0),
         max_bounds=np.max(positions, axis=0),
-    )
+        id = satellite.sat_id)
+    
 
 
 def save_batch_cache(path, results):
@@ -137,7 +142,7 @@ def save_batch_cache(path, results):
     )
 
 
-def create_random_satellite_params():
+def create_random_satellite_params(index):
     altitude = random.uniform(ALTITUDE_MIN, ALTITUDE_MAX)
     orbital_radius = Satellite.Earth_radius + altitude
     velocity = np.sqrt(Satellite.mu / orbital_radius)
@@ -157,6 +162,7 @@ def create_random_satellite_params():
         "tspan": 8760,
         "mass": random.uniform(100, 10000),
         "cross_sectional_area": random.uniform(100, 1000),
+        "sat_id": index,
     }
 
 
@@ -186,6 +192,7 @@ def write_satellite(args):
         "max_radius": float(np.max(radii)),
         "min_bounds": np.min(positions, axis=0),
         "max_bounds": np.max(positions, axis=0),
+        "sat_id": satellite.sat_id,
     }
 
 
@@ -199,7 +206,7 @@ def gen_satellite(num_satellites):
     if WRITE_BATCH_CACHE:
         BATCH_DIR.mkdir(exist_ok=True)
 
-    satellites = [(index, create_random_satellite_params()) for index in range(num_satellites)]
+    satellites = [(index, create_random_satellite_params(index)) for index in range(num_satellites)]
     with ProcessPoolExecutor() as executor:
         for batch_start in range(0, num_satellites, BATCH_SIZE):
             batch = satellites[batch_start:batch_start + BATCH_SIZE]
@@ -222,13 +229,59 @@ def gen_satellite(num_satellites):
     print(f"Generated {num_satellites} random satellites.")
 
 
-def main():
-    write_iss()
-    print("finished calculating positions")
+def simulate():
+    index = 0
+    if not INFO_DIR.exists():
+        print("No satellite info files found. Please generate satellites first.")
+        return
 
+    batch_files = sorted(BATCH_DIR.glob("trajectory_batch_*.npz"))
+    if not batch_files:
+        print("No batch files found. Please generate satellites first.")
+        return
+    
+    satellite_files = sorted(INFO_DIR.glob("satellite_info_*.npz"))
+    satellites = np.array(len(satellite_files))
+    for satellite_file in satellite_files:
+        with np.load(satellite_file, allow_pickle=True) as satellite_data:
+            pos_vel = satellite_data["pos_vel"]
+            time_hours = satellite_data["time_hours"]
+            area = float(satellite_data["area"])
+            min_radius = float(satellite_data["min_radius"])
+            max_radius = float(satellite_data["max_radius"])
+            min_bounds = satellite_data["min_bounds"]
+            max_bounds = satellite_data["max_bounds"]
+            sat_id = int(satellite_data["sat_id"])
+
+        satellites[index] = [pos_vel, time_hours, area, min_radius, max_radius, min_bounds, max_bounds, sat_id]
+        index += 1
+
+    with ProcessPoolExecutor() as executor:
+        for batch_start in range(0, len(satellites), BATCH_SIZE):
+            batch = satellites[batch_start:batch_start + BATCH_SIZE]
+            progress = ProgressBar(
+                    total=len(batch),
+                    label=f"Generating batch {batch_start // BATCH_SIZE + 1}",
+                )
+            futures = [executor.submit(write_satellite, item) for item in batch]
+            results = []
+            for completed, future in enumerate(as_completed(futures), start=1):
+                results.append(future.result())
+                progress.update(completed)
+            progress.finish()
+
+            if WRITE_BATCH_CACHE:
+                batch_id = batch_start // BATCH_SIZE
+                save_batch_cache(BATCH_DIR / f"trajectory_batch_{batch_id:04d}.npz", results)
+
+    
+
+
+    
+
+
+
+
+while True:
     gen_satellite(NUM_SATELLITES)
-    print(f"Generated {NUM_SATELLITES} random satellites.")
-
-
-if __name__ == "__main__":
-    main()
+    print("Satellite generation complete. Starting simulation...")
