@@ -1,0 +1,1 @@
+[2026-07-25 14:45:22] Collision detected between large objects 148 and 866: minimum distance=18.013861, areas=581.105133, 346.385965

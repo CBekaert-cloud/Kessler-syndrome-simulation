@@ -1,0 +1,8 @@
+numpy
+scipy
+matplotlib
+
+# Required for run_gpu.py on NVIDIA GPUs with CUDA 12.x.
+# If your installed CUDA runtime is different, replace this with the matching
+# CuPy package, for example cupy-cuda11x.
+cupy-cuda12x
