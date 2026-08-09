@@ -1,0 +1,4 @@
+[sim_time=0.000000h] Collision detected between large objects 94 and 217: minimum distance=12.742499, areas=115.683511, 397.170977
+[sim_time=0.000000h] Collision detected between large objects 94 and 217: minimum distance=12.742499, areas=115.683511, 397.170977
+[sim_time=11.200000h] Collision detected between large objects 1448 and 1478: minimum distance=28.284499, areas=918.569019, 441.458979
+[sim_time=19.000000h] Collision detected between large objects 1612 and 1923: minimum distance=3.200291, areas=516.860273, 168.080740
