@@ -5,15 +5,22 @@ from scipy.integrate import ode
 import random
 from pathlib import Path
 
+"""Satellite orbital dynamics and debris collision modeling.
 
+This module simulates the motion of satellites using a two-body integrator
+with drag, tracks a simple altitude-binned debris population, and detects
+collisions between large satellites and small debris or large object events.
+"""
+
+# Satellite and debris simulation configuration constants.
 CHECK_NEW_FILES = False
-
 
 Earth_radius = 6371000  # meters
 Earth_mass = 5.972e24  # kilograms
 drag_coeff = 1.5
 mu = Earth_mass * 6.67430e-11
 
+# Volume bins used for atmospheric debris object categories.
 vol = np.array([(10**11)*1.435,(10**11)*1.544,(10**11)*1.656,(10**11)*1.772,(10**11)*1.892,(10**11)*2.017,(10**11)*2.145])
 
 
@@ -35,6 +42,8 @@ COLLISION_LOG_FILE = Path(__file__).with_name("collision_log.txt")
 
 
 class small_obj:
+    """Simple debris population model for small objects in altitude bins."""
+
     def __init__(self, num_objs, dt):
         self.dt = dt
 
@@ -50,13 +59,12 @@ class small_obj:
 
 
     def update_vals(self, altitude, large_obj):
-        #updates number of objects
+        # Update the stored debris count after a collision event.
+        # This helps model debris growth in the altitude band where the collision occurs.
         dens, count = Satellite.get_dens(altitude)
 
         if large_obj == False:
             self.num_objs[count] += 50
-            
-
         else:
             self.num_objs[count] += 1000
 
@@ -65,12 +73,14 @@ class small_obj:
         self.coll_rate[count] = 0.5*7*(9*(10**(-8))**2)*np.pi*self.dens[count]**2
         self.P[count] = 1-np.exp(self.coll_rate[count]*self.dt)
 
-        #now add the new values to a file recording the number of small objects in an npz file
+        # Persist updated debris counts for later runs or analysis.
         np.savez("small_objects.npz", num_objs=self.num_objs, dens=self.dens)
         
 
         
     def check_collide(self):
+        # Check whether a pairwise small-object collision occurs in any altitude bin.
+        # Returns True for the first detected collision and otherwise False.
         count = -1
 
         for Prob in self.P:
@@ -80,10 +90,8 @@ class small_obj:
                 print(f"SL Collision detected with small object at altitude {count*250000 + 250000}m")
                 self.update_vals(count, large_obj = False)
                 return True
-            
             else:
                 return False
-            
 
 
 Small_objs = small_obj(obj_N,36)
@@ -91,6 +99,8 @@ Small_objs = small_obj(obj_N,36)
 
 
 class Satellite:
+    """Satellite dynamics class used for orbital integration and collision checking."""
+
     def __init__(self, init_position, init_velocity, dt, tspan, cross_sectional_area, mass, sat_id):
         self.position = np.asarray(init_position, dtype=float)
         self.velocity = np.asarray(init_velocity, dtype=float)
@@ -106,6 +116,11 @@ class Satellite:
         return f"Satellite(position={self.position}, velocity={self.velocity})"
 
     def update_position(self, filename):
+        """Integrate satellite trajectory in time and check for collisions.
+
+        The method writes each time step to the provided file handle and stops
+        if a collision is detected, or when the requested time span is complete.
+        """
         collide = False
 
         self.ys = np.empty((self.tspan, 6), dtype=float)
@@ -123,6 +138,8 @@ class Satellite:
 
         if self.altitude > 200:
             while solver.successful() and step < self.tspan:
+                # Check for collisions with small debris and large objects before
+                # advancing the trajectory for this time step.
                 collide = Small_objs.check_collide()
                 sl_collide = self.small_large_coll()
 
@@ -152,6 +169,7 @@ class Satellite:
         return self.ys
 
     def atmospheric_drag(self, r=None, v=None):
+        """Compute a simplified atmospheric drag acceleration for the satellite."""
         r = self.position if r is None else r
         v = self.velocity if v is None else v
 
@@ -166,6 +184,7 @@ class Satellite:
         return -drag_force * v / (vmag * self.mass)
 
     def two_body_equations(self, t, y):
+        """Right-hand side for the orbital ODE solver."""
         del t
 
         r = y[:3]
@@ -179,6 +198,7 @@ class Satellite:
         
 
     def get_dens(self,altitude):
+        """Return debris density and band index for a given altitude."""
         altitude = altitude * 1000
         if altitude < 500000:
             return Small_objs.dens[0], 0
@@ -203,12 +223,13 @@ class Satellite:
 
 
     def small_large_coll(self):
+        """Estimate a large-object collision probability using a Poisson model."""
         altitude = self.altitude
         dens, count = self.get_dens(float(altitude))
 
         I = dens*(self.cross_sectional_area/(10**6))*7 #in km, velocity assumed to be 7km/s
 
-        #now using poisson process formula, get a collision probability
+        # now using Poisson process formula, get a collision probability
         P = (I*self.dt*np.exp(-I*self.dt))
         
         if random.random() < P:

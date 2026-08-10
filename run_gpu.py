@@ -7,6 +7,12 @@ from pathlib import Path
 
 import numpy as np
 
+"""GPU-based satellite trajectory generator and cache manager.
+
+This module creates and extends satellite orbital trajectories using CuPy on a
+CUDA-capable GPU. It writes results to both individual satellite cache files
+and batch caches compatible with the collision detection tool.
+"""
 
 NUM_SATELLITES = 1000
 N_DAYS = 7
@@ -107,6 +113,7 @@ def infer_dt_seconds(time_hours):
 
 
 def require_cupy():
+    """Import CuPy and validate that a CUDA GPU is available."""
     try:
         import cupy as cp
     except ImportError as exc:
@@ -172,6 +179,7 @@ def assert_no_existing_outputs(info_dir, indices, overwrite_existing):
 
 
 def build_initial_conditions(count, start_index, seed):
+    """Create randomized starting orbital states for a batch of satellites."""
     rng = np.random.default_rng(seed)
     ids = np.arange(start_index, start_index + count, dtype=np.int64)
     altitudes = rng.uniform(ALTITUDE_MIN, ALTITUDE_MAX, size=count)
@@ -196,6 +204,7 @@ def build_initial_conditions(count, start_index, seed):
 
 
 def acceleration(cp, positions, velocities, masses, areas):
+    """Compute gravity + simplified atmospheric drag on GPU arrays."""
     distances = cp.linalg.norm(positions, axis=1)
     safe_distances = cp.maximum(distances, 1.0)
     gravity = -positions * (MU / safe_distances**3)[:, None]
@@ -213,6 +222,7 @@ def acceleration(cp, positions, velocities, masses, areas):
 
 
 def rk4_step(cp, positions, velocities, masses, areas, dt):
+    """Advance a batch of satellite states one time step using RK4."""
     k1_pos = velocities
     k1_vel = acceleration(cp, positions, velocities, masses, areas)
 
@@ -249,6 +259,7 @@ def rk4_step(cp, positions, velocities, masses, areas, dt):
 
 
 def simulate_gpu_batch(cp, positions_np, velocities_np, masses_np, areas_np, steps, dt):
+    """Run the GPU simulation for one batch of satellites and return trajectories."""
     count = len(positions_np)
     positions = cp.asarray(positions_np, dtype=cp.float64)
     velocities = cp.asarray(velocities_np, dtype=cp.float64)
@@ -351,6 +362,7 @@ def save_result_cache(path, result):
 
 
 def write_text_records(path, result, start_index=0, append=False):
+    """Write a satellite trajectory to a human-readable text file."""
     mode = "a" if append and path.exists() else "w"
     lines = []
     for row in range(start_index, len(result["pos_vel"])):
@@ -427,6 +439,7 @@ def save_batch_cache(path, results, append_existing=APPEND_EXISTING):
 
 
 def save_results(info_dir, results, write_text, write_individual, write_batch, append_existing):
+    """Persist generated results to disk in individual and batch caches."""
     info_dir.mkdir(exist_ok=True)
     batch_dir = info_dir / BATCH_DIR_NAME
     if write_batch:
@@ -659,6 +672,7 @@ def parse_args():
 
 
 def main():
+    """Main entrypoint for command-line GPU satellite generation or extension."""
     args = parse_args()
     if args.num_satellites <= 0:
         raise SystemExit("--num-satellites must be greater than 0")

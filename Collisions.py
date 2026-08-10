@@ -8,6 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
+"""Large-satellite collision detection using cached trajectory data.
+
+This script loads precomputed satellite trajectory records, optionally trims
+older trajectory segments, and finds candidate close approaches using either
+spatial hashing or coarse radius/bounds filtering. It then checks each
+candidate pair for a collision or minimum distance event.
+"""
 
 INFO_DIR = Path("info_files")
 BATCH_DIR = INFO_DIR / "batches"
@@ -115,6 +122,7 @@ def _iter_records(path):
 
 
 def _metadata(index, pos_vel, time, area):
+    """Compute summary metadata for a satellite trajectory."""
     if len(pos_vel) == 0:
         empty_bounds = np.full(3, np.inf)
         return SatelliteTrack(
@@ -254,6 +262,7 @@ def load_satellites(num_satellites=SATELLITE_COUNT):
 
 
 def can_skip_pair(track_0, track_1, padding=CLOSE_APPROACH_DISTANCE):
+    """Return whether two tracks can be safely skipped from pairwise checking."""
     padding += track_0.collision_radius + track_1.collision_radius
 
     radial_gap = max(
@@ -285,6 +294,7 @@ def _neighbor_cells(cell):
 
 
 def find_candidate_pairs(tracks, cell_size=SPATIAL_CELL_SIZE):
+    """Build candidate pairs using spatial hashing on trajectory positions."""
     track_by_index = {track.index: track for track in tracks}
     max_steps = max((len(track.pos_vel) for track in tracks), default=0)
     candidate_pairs = set()
@@ -350,6 +360,7 @@ def coarse_candidate_pairs(tracks):
 
 
 def check_collision(pos_vel_0, time_0, area_0, pos_vel_1, time_1, area_1):
+    """Evaluate a fine-grained collision check between two trajectory segments."""
     common_steps = min(len(pos_vel_0), len(pos_vel_1))
     if common_steps == 0:
         return False, np.inf, float("nan")
